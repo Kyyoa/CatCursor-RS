@@ -7,12 +7,12 @@ PREFIX_DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 PREFIX_CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 
 echo "==> Checking build dependencies..."
-for cmd in cargo rustc g++ gcc wayland-scanner; do
+for cmd in cargo rustc gcc wayland-scanner; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo "Missing required tool: $cmd" >&2
-        echo "Fedora: sudo dnf install rust cargo gcc-c++ wayland-devel gtk3 python3-gobject" >&2
+        echo "Fedora: sudo dnf install rust cargo gcc wayland-devel gtk3 python3-gobject" >&2
         echo "Arch:   sudo pacman -S rust base-devel wayland gtk3 python-gobject" >&2
-        echo "Ubuntu: sudo apt install cargo rustc g++ libwayland-dev libwayland-bin python3-gi gir1.2-gtk-3.0" >&2
+        echo "Ubuntu: sudo apt install cargo rustc gcc libwayland-dev libwayland-bin python3-gi gir1.2-gtk-3.0" >&2
         exit 1
     fi
 done

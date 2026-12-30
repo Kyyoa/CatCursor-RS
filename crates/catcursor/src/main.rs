@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod config;
+mod core;
 mod engine;
 #[cfg(target_os = "linux")]
 mod ev_sock;
@@ -398,7 +399,7 @@ fn main() {
                 let unit_scale = 1.6;
                 let mx = (cur_x - hot_x_cur * unit_scale).round() as i32;
                 let my = (cur_y - hot_y_cur * unit_scale).round() as i32;
-                engine::render_cursor(pixels, 64, 64, cfg.cursor as i32, unit_scale, wand_bx, wand_by);
+                eng.render_cursor(pixels, 64, 64, cfg.cursor as i32, unit_scale, wand_bx, wand_by);
                 host.present(SURF_CURSOR, mx, my, 255);
             }
         } else {

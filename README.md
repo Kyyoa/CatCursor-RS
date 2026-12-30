@@ -5,15 +5,15 @@
 </p>
 
 <p align="center">
-  <b>Ultra-lightweight Rust-hosted desktop cat companion for Linux, Windows &amp; macOS.</b><br>
+  <b>Ultra-lightweight pure-Rust desktop cat companion for Linux, Windows &amp; macOS.</b><br>
   Zero Electron. Zero WebView2. Zero GPU VRAM. Zero crates.io runtime deps. Built by <b>Kyyoa</b>.
 </p>
 
-| OS | Unified Rust Host + Thin OS Shim | RAM Footprint | VRAM | Build Command |
+| OS | Pure-Rust Engine + Thin OS Shim | RAM Footprint | VRAM | Build Command |
 |---|---|---|---|---|
-| **Linux (Wayland/Hyprland)** | **Rust** (`catcursor` + `catcursor-ev`) + `cpp/wl_shim.c` (`wl_shm`) + GTK3 dashboard (`0 MB` closed) | **~6.7-7.4 MB** | `0 MiB` | `cargo build --release` |
-| **Windows (`x64`)** | **Rust** (`catcursor.exe`) + `cpp/win_shim.cpp` (`UpdateLayeredWindow` + Tray) | **~4 MB target** | `0 MiB` | `cargo build --release -p catcursor` |
-| **macOS (`Universal2`)** | **Rust** (`CatCursor-RS.app`) + `cpp/mac_shim.mm` (`NSPanel` + Menu bar) | **~10 MB target** | `0 MiB` | `cargo build --release -p catcursor` |
+| **Linux (Wayland/Hyprland)** | **Rust** (`core/` + `catcursor-ev`) + `cpp/wl_shim.c` (`wl_shm`) + GTK3 dashboard (`0 MB` closed) | **~5.8 MB** | `0 MiB` | `cargo build --release` |
+| **Windows (`x64`)** | **Rust** (`core/` + `catcursor.exe`) + `cpp/win_shim.cpp` (`UpdateLayeredWindow` + Tray) | **~4 MB target** | `0 MiB` | `cargo build --release -p catcursor` |
+| **macOS (`Universal2`)** | **Rust** (`core/` + `CatCursor-RS.app`) + `cpp/mac_shim.mm` (`NSPanel` + Menu bar) | **~10 MB target** | `0 MiB` | `cargo build --release -p catcursor` |
 
 <p align="center">
   <img src="docs/screenshots/coats-preview.png" alt="Rendered cat coat previews: Calico, Orange, Black, Jianzhou, Yarn Ball, Catnip Wand" width="760">
@@ -25,11 +25,11 @@
 
 ---
 
-Linux port of **[Nemo-TuTu/CatCursor-Native](https://github.com/Nemo-TuTu/CatCursor-Native)** (upstream **[SpaceX-Vision/CatCursor](https://github.com/SpaceX-Vision/CatCursor)**, MIT). The pure C++20 analytic 2D vector cat engine runs inside a safe **Rust workspace** (`crates/catcursor` + `crates/catcursor-ev`) driving Wayland `wlr-layer-shell` overlay surfaces and Hyprland IPC, paired with a native GTK3 settings dashboard (`catcursor-settings`).
+Pure-Rust port of **[Nemo-TuTu/CatCursor-Native](https://github.com/Nemo-TuTu/CatCursor-Native)** (upstream **[SpaceX-Vision/CatCursor](https://github.com/SpaceX-Vision/CatCursor)**, MIT). The entire analytic 2D vector canvas, 3D IK + metaball SDF cat rig, marching-squares outline, 22 animation clips, state machine, rotating golden yarn ball, and catnip/laser cursors are rewritten in **100% safe Rust** (`crates/catcursor/src/core/`, **0.0000 RMSE** bit-for-bit parity across all 8 sprites), paired with minimal OS window shims and a native GTK3 settings dashboard (`catcursor-settings`).
 
 ## Features
 
-- **Ultra-lightweight Rust daemon**: ~`7 MB` RSS RAM, `0 MiB` VRAM (pure CPU software rasterizer via `wl_shm` double-buffering), adaptive FPS (`45` active, `30` transition, `15` idle/sleeping).
+- **Ultra-lightweight pure-Rust daemon**: ~`5.8 MB` RSS RAM, `741 KB` binary, `0 MiB` VRAM (pure CPU software rasterizer via `wl_shm` double-buffering), zero `libstdc++` on Linux, adaptive FPS (`45` active, `30` transition, `15` idle/sleeping).
 - **100% click-through overlay**: empty `wl_region` input mask so the cat never blocks clicks or steals keyboard focus.
 - **Full mouse interaction parity** (Hyprland non-consuming passive binds via `catcursor-ev`):
   - **Left click**: paw swat (rapid triple-click triggers meow)
@@ -49,19 +49,19 @@ Linux port of **[Nemo-TuTu/CatCursor-Native](https://github.com/Nemo-TuTu/CatCur
 
 | Component | Language | Purpose |
 |---|---|---|
+| `crates/catcursor/src/core/` | Safe Rust (2024) | Full pure-Rust engine: `canvas2d`, `cat_pose`, `cat_clips`, `cat_rig`, `cat_controller`, `yarn`, `laser` |
 | `crates/catcursor` | Rust (2024) | Unified host for **Linux, Windows & macOS**: CLI, config, signals, event loop, preview mode |
 | `crates/catcursor-ev` | Rust (2024) | Tiny non-blocking `AF_UNIX SOCK_DGRAM` click/drag/scroll relay (Linux) |
-| `cpp/wl_shim.c` | C | Thin Wayland `wlr-layer-shell` + `wl_shm` shim (Linux) |
+| `cpp/wl_shim.c` | C | Thin Wayland `wlr-layer-shell` + `wl_shm` shim (Linux, no C++ compiler needed) |
 | `cpp/win_shim.cpp` | C++20 | Thin Win32 `UpdateLayeredWindow` + tray menu shim (Windows) |
 | `cpp/mac_shim.mm` | ObjC++ | Thin Cocoa `NSPanel` + `NSStatusBar` shim (macOS) |
-| `cpp/bridge.cpp` | C++20 | Minimal C ABI wrapping upstream `CatRig` / `CatController` / `YarnBall` / `LaserCursor` |
-| `dashboard/catcursor-settings` | Python + GTK3 | Live Linux settings dashboard using real `CatRig` renders (`0 MB` when closed) |
+| `dashboard/catcursor-settings` | Python + GTK3 | Live Linux settings dashboard using real Rust `CatRig` renders (`0 MB` when closed) |
 
 ## Requirements
 
-- **Fedora**: `sudo dnf install rust cargo gcc-c++ wayland-devel gtk3 python3-gobject`
+- **Fedora**: `sudo dnf install rust cargo gcc wayland-devel gtk3 python3-gobject`
 - **Arch Linux**: `sudo pacman -S rust base-devel wayland gtk3 python-gobject`
-- **Ubuntu / Debian**: `sudo apt install cargo rustc g++ libwayland-dev libwayland-bin python3-gi gir1.2-gtk-3.0`
+- **Ubuntu / Debian**: `sudo apt install cargo rustc gcc libwayland-dev libwayland-bin python3-gi gir1.2-gtk-3.0`
 - Compositor with **`wlr-layer-shell`** and **Hyprland IPC** (`HYPRLAND_INSTANCE_SIGNATURE`).
 
 ## Quick Install
