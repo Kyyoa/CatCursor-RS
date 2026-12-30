@@ -1,0 +1,11 @@
+[package]
+name = "catcursor-ev"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Tiny zero-dependency Unix datagram event relay for CatCursor Linux"
+
+[[bin]]
+name = "catcursor-ev"
+path = "src/main.rs"

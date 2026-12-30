@@ -1,0 +1,117 @@
+use std::env;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn run(cmd: &mut Command, label: &str) {
+    let status = cmd
+        .status()
+        .unwrap_or_else(|e| panic!("failed to spawn {label}: {e}"));
+    if !status.success() {
+        panic!("{label} failed with status {status}");
+    }
+}
+
+fn main() {
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR missing"));
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR missing"));
+    let root = manifest_dir.parent().unwrap().parent().unwrap();
+    let cpp_dir = root.join("cpp");
+    let proto_dir = root.join("proto");
+
+    println!("cargo:rerun-if-changed={}", cpp_dir.display());
+    println!("cargo:rerun-if-changed={}", proto_dir.display());
+
+    let xdg_h = out_dir.join("xdg-shell-client-protocol.h");
+    let xdg_c = out_dir.join("xdg-shell-protocol.c");
+    let ls_h = out_dir.join("wlr-layer-shell-unstable-v1-client-protocol.h");
+    let ls_c = out_dir.join("wlr-layer-shell-unstable-v1-protocol.c");
+
+    run(
+        Command::new("wayland-scanner")
+            .args(["client-header"])
+            .arg(proto_dir.join("xdg-shell.xml"))
+            .arg(&xdg_h),
+        "wayland-scanner xdg-shell header",
+    );
+    run(
+        Command::new("wayland-scanner")
+            .args(["private-code"])
+            .arg(proto_dir.join("xdg-shell.xml"))
+            .arg(&xdg_c),
+        "wayland-scanner xdg-shell code",
+    );
+    run(
+        Command::new("wayland-scanner")
+            .args(["client-header"])
+            .arg(proto_dir.join("wlr-layer-shell-unstable-v1.xml"))
+            .arg(&ls_h),
+        "wayland-scanner layer-shell header",
+    );
+    run(
+        Command::new("wayland-scanner")
+            .args(["private-code"])
+            .arg(proto_dir.join("wlr-layer-shell-unstable-v1.xml"))
+            .arg(&ls_c),
+        "wayland-scanner layer-shell code",
+    );
+
+    let xdg_o = out_dir.join("xdg-shell-protocol.o");
+    let ls_o = out_dir.join("wlr-layer-shell-unstable-v1-protocol.o");
+    let shim_o = out_dir.join("wl_shim.o");
+    let bridge_o = out_dir.join("bridge.o");
+
+    for (src, obj) in [(&xdg_c, &xdg_o), (&ls_c, &ls_o)] {
+        run(
+            Command::new("gcc")
+                .args(["-O2", "-fPIC", "-I"])
+                .arg(&out_dir)
+                .args(["-c"])
+                .arg(src)
+                .arg("-o")
+                .arg(obj),
+            "gcc protocol",
+        );
+    }
+
+    run(
+        Command::new("gcc")
+            .args(["-O2", "-Wall", "-Wextra", "-fPIC", "-I"])
+            .arg(&out_dir)
+            .arg("-I")
+            .arg(&cpp_dir)
+            .args(["-c"])
+            .arg(cpp_dir.join("wl_shim.c"))
+            .arg("-o")
+            .arg(&shim_o),
+        "gcc wl_shim.c",
+    );
+
+    run(
+        Command::new("g++")
+            .args(["-O2", "-std=c++20", "-Wall", "-Wextra", "-Wno-unused-parameter", "-fPIC", "-I"])
+            .arg(&cpp_dir)
+            .args(["-c"])
+            .arg(cpp_dir.join("bridge.cpp"))
+            .arg("-o")
+            .arg(&bridge_o),
+        "g++ bridge.cpp",
+    );
+
+    let lib = out_dir.join("libcatcursor_native.a");
+    run(
+        Command::new("ar")
+            .args(["rcs"])
+            .arg(&lib)
+            .arg(&bridge_o)
+            .arg(&shim_o)
+            .arg(&xdg_o)
+            .arg(&ls_o),
+        "ar libcatcursor_native.a",
+    );
+
+    println!("cargo:rustc-link-search=native={}", out_dir.display());
+    println!("cargo:rustc-link-lib=static=catcursor_native");
+    println!("cargo:rustc-link-lib=dylib=wayland-client");
+    println!("cargo:rustc-link-lib=dylib=stdc++");
+    println!("cargo:rustc-link-lib=dylib=m");
+}

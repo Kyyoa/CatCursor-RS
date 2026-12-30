@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+BIN="${XDG_BIN_HOME:-$HOME/.local/bin}/catcursor"
+command -v catcursor >/dev/null 2>&1 && BIN="$(command -v catcursor)"
+
+if "$BIN" --status >/dev/null 2>&1; then
+    "$BIN" --stop
+else
+    setsid -f "$BIN" >/dev/null 2>&1
+fi

@@ -1,0 +1,11 @@
+[package]
+name = "catcursor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Ultra-lightweight native Rust + Wayland desktop cat cursor companion for Linux (Hyprland)"
+
+[[bin]]
+name = "catcursor"
+path = "src/main.rs"

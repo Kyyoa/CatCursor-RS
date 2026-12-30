@@ -1,0 +1,934 @@
+#!/usr/bin/env python3
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
+
+
+VERSION = "v1.0.0-linux"
+
+COATS = [
+    ("calico", "Calico", "Belang Tiga"),
+    ("orange", "Orange", "Oren"),
+    ("black", "Black", "Hitam"),
+    ("jianzhou", "Jianzhou", "Jianzhou"),
+]
+
+SIZES = [
+    ("small", "Small", "Kecil"),
+    ("medium", "Medium", "Sedang"),
+    ("large", "Large", "Besar"),
+]
+
+CURSORS = [
+    ("system", "System", "Sistem"),
+    ("wand", "Wand", "Tongkat"),
+    ("laser", "Laser", "Laser"),
+    ("dot", "Dot", "Titik"),
+]
+
+FPS_OPTIONS = [30, 45, 60, 120]
+
+TEXT = {
+    "en": {
+        "subtitle": "Wayland overlay companion",
+        "running": "Running",
+        "stopped": "Stopped",
+        "start": "Start",
+        "stop": "Stop",
+        "pause": "Pause / Resume",
+        "test_group": "Live Interaction",
+        "meow": "Meow",
+        "paw": "Paw",
+        "roll": "Roll",
+        "coat_title": "Coat Pattern",
+        "appearance_title": "Appearance",
+        "size": "Size",
+        "cursor": "Cursor Style",
+        "opacity": "Global Opacity",
+        "interaction_title": "Interaction & Follow",
+        "speed": "Follow Speed",
+        "classic": "Classic instant-leash",
+        "classic_sub": "Snaps tightly on fast swings (v1.0 style)",
+        "yarn": "Yarn ball on drag",
+        "yarn_sub": "Spawns 3D golden yarn ball when dragging left button",
+        "pads": "Pink paw pads",
+        "pads_sub": "Renders soft pads on lifted paws",
+        "fun": "Fun animations",
+        "fun_sub": "Triple-click meow, edge perch, wall stretch",
+        "system_title": "System & Performance",
+        "fps": "Max Refresh Rate",
+        "fps_note": "Drops to 15 FPS automatically while sitting or sleeping.",
+        "silence": "Auto-silence on fullscreen",
+        "silence_sub": "Hides cat during fullscreen games and video",
+        "autostart": "Start at login",
+        "autostart_sub": "Writes XDG autostart entry (~/.config/autostart)",
+        "reset": "Reset Defaults",
+        "cursor_preview": "Cursor",
+        "yarn_preview": "Yarn",
+        "credits": "Engine: Nemo-TuTu/CatCursor-Native & SpaceX-Vision/CatCursor (MIT)",
+        "theme_dark": "Light",
+        "theme_light": "Dark",
+        "ram_fmt": "RAM {:.1f} MB",
+        "ram_idle": "Daemon idle (0 MB)",
+    },
+    "id": {
+        "subtitle": "Kucing overlay Wayland",
+        "running": "Aktif",
+        "stopped": "Mati",
+        "start": "Jalankan",
+        "stop": "Matikan",
+        "pause": "Pause / Lanjut",
+        "test_group": "Tes Interaksi",
+        "meow": "Meow",
+        "paw": "Cakar",
+        "roll": "Guling",
+        "coat_title": "Motif Kucing",
+        "appearance_title": "Tampilan",
+        "size": "Ukuran",
+        "cursor": "Gaya Kursor",
+        "opacity": "Transparansi",
+        "interaction_title": "Interaksi & Kecepatan",
+        "speed": "Kecepatan Ikut",
+        "classic": "Mode klasik",
+        "classic_sub": "Menempel rapat saat kursor diayun cepat",
+        "yarn": "Bola benang saat drag",
+        "yarn_sub": "Munculkan bola benang 3D saat tahan klik kiri & geser",
+        "pads": "Bantalan cakar pink",
+        "pads_sub": "Tampilkan warna pink di telapak kaki kucing",
+        "fun": "Animasi ekstra",
+        "fun_sub": "Meow triple-click, santai di pinggir layar, peregangan",
+        "system_title": "Sistem & Performa",
+        "fps": "Batas FPS",
+        "fps_note": "Otomatis turun ke 15 FPS saat duduk atau tidur.",
+        "silence": "Sembunyi saat fullscreen",
+        "silence_sub": "Otomatis nonaktif saat main game atau video layar penuh",
+        "autostart": "Otomatis saat login",
+        "autostart_sub": "Buat file ~/.config/autostart/catcursor.desktop",
+        "reset": "Reset Default",
+        "cursor_preview": "Kursor",
+        "yarn_preview": "Benang",
+        "credits": "Engine: Nemo-TuTu/CatCursor-Native & SpaceX-Vision/CatCursor (MIT)",
+        "theme_dark": "Terang",
+        "theme_light": "Gelap",
+        "ram_fmt": "RAM {:.1f} MB",
+        "ram_idle": "Daemon mati (0 MB)",
+    },
+}
+
+DEFAULTS = {
+    "coat": "calico",
+    "size": "medium",
+    "cursor": "system",
+    "speed": "100",
+    "opacity": "100",
+    "paw_pads": "true",
+    "fps": "45",
+    "auto_silence": "true",
+    "fun_anims": "true",
+    "yarn_ball": "true",
+    "ui_lang": "en",
+    "ui_theme": "dark",
+}
+
+
+def find_bin(name: str) -> str:
+    p = shutil.which(name)
+    if p:
+        return p
+    local = Path.home() / ".local" / "bin" / name
+    return str(local) if local.exists() else name
+
+
+def config_path() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".config"
+    return base / "catcursor" / "config.ini"
+
+
+def autostart_path() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".config"
+    return base / "autostart" / "catcursor.desktop"
+
+
+def load_config() -> dict:
+    cfg = dict(DEFAULTS)
+    p = config_path()
+    if p.exists():
+        for raw in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw.split("#", 1)[0].strip()
+            if "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            cfg[k.strip()] = v.strip()
+    if cfg["ui_lang"] not in ("en", "id"):
+        cfg["ui_lang"] = "en"
+    if cfg["ui_theme"] not in ("dark", "light"):
+        cfg["ui_theme"] = "dark"
+    return cfg
+
+
+def save_config(cfg: dict) -> None:
+    p = config_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    keys = [
+        "coat", "size", "cursor", "speed", "opacity",
+        "paw_pads", "fps", "auto_silence", "fun_anims",
+        "yarn_ball", "ui_lang", "ui_theme",
+    ]
+    lines = [f"{k}={cfg[k]}" for k in keys if k in cfg]
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def find_daemon_pid():
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if (entry / "comm").read_text().strip() == "catcursor":
+                pid = int(entry.name)
+                if pid != os.getpid():
+                    return pid
+        except OSError:
+            continue
+    return None
+
+
+def read_rss_mb(pid: int) -> float:
+    try:
+        for line in (Path("/proc") / str(pid) / "status").read_text().splitlines():
+            if line.startswith("VmRSS:"):
+                kb = int(line.split()[1])
+                return kb / 1024.0
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0.0
+
+
+def build_css(theme: str) -> bytes:
+    if theme == "light":
+        bg = "#F4F1EA"
+        surface = "#FFFFFF"
+        stage = "#ECE7DC"
+        border = "#DED8CC"
+        ink = "#1C1B19"
+        muted = "#625F58"
+        accent = "#C78E18"
+        accent_fg = "#FFFFFF"
+        btn_bg = "#EBE6DB"
+        btn_hover = "#E1DACB"
+        live = "#1E8A52"
+        dead = "#948F84"
+    else:
+        bg = "#17181B"
+        surface = "#202226"
+        stage = "#1B1D21"
+        border = "#2C3037"
+        ink = "#F2EFE9"
+        muted = "#9699A1"
+        accent = "#E9B53A"
+        accent_fg = "#17181B"
+        btn_bg = "#282B31"
+        btn_hover = "#31353D"
+        live = "#3FB978"
+        dead = "#636872"
+
+    css = f"""
+    window, .root-box {{
+        background-color: {bg};
+        color: {ink};
+        font-family: "Inter", "Noto Sans", sans-serif;
+    }}
+    .sidebar {{
+        background-color: {surface};
+        border-right: 1px solid {border};
+        padding: 20px;
+    }}
+    .card {{
+        background-color: {surface};
+        border: 1px solid {border};
+        border-radius: 10px;
+        padding: 16px;
+    }}
+    .stage-box {{
+        background-color: {stage};
+        border: 1px solid {border};
+        border-radius: 10px;
+        padding: 12px;
+    }}
+    .app-title {{
+        font-size: 18px;
+        font-weight: 700;
+        color: {ink};
+    }}
+    .section-title {{
+        font-size: 11px;
+        font-weight: 700;
+        color: {muted};
+        letter-spacing: 0.3px;
+    }}
+    label {{
+        background-color: transparent;
+        border: none;
+    }}
+    box {{
+        background-color: transparent;
+        border: none;
+    }}
+    .row-title {{
+        font-size: 13px;
+        font-weight: 600;
+        color: {ink};
+    }}
+    .muted {{
+        font-size: 11px;
+        color: {muted};
+    }}
+    .mono {{
+        font-family: "JetBrains Mono", monospace;
+        font-size: 11px;
+        color: {muted};
+    }}
+    .status-dot-on {{
+        color: {live};
+        font-size: 11px;
+    }}
+    .status-dot-off {{
+        color: {dead};
+        font-size: 11px;
+    }}
+    button {{
+        background-image: none;
+        background-color: {btn_bg};
+        color: {ink};
+        border: 1px solid {border};
+        border-radius: 6px;
+        padding: 6px 12px;
+        font-size: 12px;
+        font-weight: 600;
+        box-shadow: none;
+    }}
+    button:hover {{
+        background-color: {btn_hover};
+    }}
+    button.primary {{
+        background-color: {accent};
+        color: {accent_fg};
+        border-color: {accent};
+    }}
+    button.seg-active {{
+        background-color: {accent};
+        color: {accent_fg};
+        border-color: {accent};
+    }}
+    separator {{
+        background-color: {border};
+        min-height: 1px;
+        margin: 2px 0;
+    }}
+    button.swatch {{
+        background-image: none;
+        border-image: none;
+        box-shadow: none;
+        background-color: {stage};
+        border: 1px solid {border};
+        border-radius: 8px;
+        padding: 10px 6px;
+    }}
+    button.swatch-active {{
+        background-image: none;
+        border-image: none;
+        box-shadow: none;
+        background-color: {stage};
+        border: 2px solid {accent};
+        border-radius: 8px;
+        padding: 9px 5px;
+    }}
+    scale trough {{
+        background-color: {border};
+        border-radius: 4px;
+        min-height: 6px;
+    }}
+    scale highlight {{
+        background-color: {accent};
+        border-radius: 4px;
+    }}
+    scale slider {{
+        background-color: {ink};
+        border: 2px solid {accent};
+        border-radius: 99px;
+        min-width: 16px;
+        min-height: 16px;
+    }}
+    switch {{
+        background-color: {border};
+        border-radius: 99px;
+        border: none;
+    }}
+    switch:checked {{
+        background-color: {accent};
+    }}
+    switch slider {{
+        background-color: {ink};
+        border-radius: 99px;
+    }}
+    """
+    return css.encode("utf-8")
+
+
+class CatCursorDashboard(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="CatCursor Linux")
+        self.set_default_size(840, 620)
+        self.set_border_width(0)
+        self.set_position(Gtk.WindowPosition.CENTER)
+
+        self.catcursor_bin = find_bin("catcursor")
+        self.ev_bin = find_bin("catcursor-ev")
+        self.cfg = load_config()
+        self.tmpdir = Path(tempfile.mkdtemp(prefix="catcursor-ui-"))
+        self.css_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(),
+            self.css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+        self.connect("destroy", self.on_destroy)
+        self.syncing = False
+
+        self.build_ui()
+        self.apply_theme()
+        self.refresh_all_previews()
+        self.refresh_status()
+        GLib.timeout_add(1200, self.on_status_timer)
+
+    def tr(self, key: str) -> str:
+        return TEXT[self.cfg["ui_lang"]].get(key, key)
+
+    def stage_bg_hex(self) -> str:
+        return "ECE7DC" if self.cfg["ui_theme"] == "light" else "1B1D21"
+
+    def on_destroy(self, *_):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+        Gtk.main_quit()
+
+    def build_ui(self):
+        child = self.get_child()
+        if child:
+            self.remove(child)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        root.get_style_context().add_class("root-box")
+        self.add(root)
+
+        # ---- Left Preview Sidebar ----
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        side.set_size_request(276, -1)
+        side.get_style_context().add_class("sidebar")
+        root.pack_start(side, False, False, 0)
+
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        lbl_title = Gtk.Label(label="CatCursor", xalign=0)
+        lbl_title.get_style_context().add_class("app-title")
+        lbl_sub = Gtk.Label(label=self.tr("subtitle"), xalign=0)
+        lbl_sub.get_style_context().add_class("muted")
+        title_col.pack_start(lbl_title, False, False, 0)
+        title_col.pack_start(lbl_sub, False, False, 0)
+        head.pack_start(title_col, True, True, 0)
+        lbl_ver = Gtk.Label(label=VERSION, xalign=1, yalign=0)
+        lbl_ver.get_style_context().add_class("mono")
+        head.pack_end(lbl_ver, False, False, 0)
+        side.pack_start(head, False, False, 0)
+
+        status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.status_dot = Gtk.Label(label="\u25cf")
+        self.status_lbl = Gtk.Label(label="", xalign=0)
+        self.status_lbl.get_style_context().add_class("row-title")
+        self.ram_lbl = Gtk.Label(label="", xalign=1)
+        self.ram_lbl.get_style_context().add_class("mono")
+        status_row.pack_start(self.status_dot, False, False, 0)
+        status_row.pack_start(self.status_lbl, True, True, 0)
+        status_row.pack_end(self.ram_lbl, False, False, 0)
+        side.pack_start(status_row, False, False, 0)
+
+        # Hero preview stage (real CatRig render)
+        stage = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        stage.get_style_context().add_class("stage-box")
+        self.hero_img = Gtk.Image()
+        self.hero_img.set_size_request(180, 180)
+        stage.pack_start(self.hero_img, True, True, 0)
+
+        mini_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        cur_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.cursor_img = Gtk.Image()
+        self.cursor_img.set_size_request(56, 56)
+        cur_lbl = Gtk.Label(label=self.tr("cursor_preview"))
+        cur_lbl.get_style_context().add_class("muted")
+        cur_col.pack_start(self.cursor_img, False, False, 0)
+        cur_col.pack_start(cur_lbl, False, False, 0)
+
+        yarn_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.yarn_img = Gtk.Image()
+        self.yarn_img.set_size_request(56, 56)
+        yarn_lbl = Gtk.Label(label=self.tr("yarn_preview"))
+        yarn_lbl.get_style_context().add_class("muted")
+        yarn_col.pack_start(self.yarn_img, False, False, 0)
+        yarn_col.pack_start(yarn_lbl, False, False, 0)
+
+        mini_row.pack_start(cur_col, True, True, 0)
+        mini_row.pack_start(yarn_col, True, True, 0)
+        stage.pack_start(mini_row, False, False, 0)
+        side.pack_start(stage, False, False, 0)
+
+        # Start / Stop + Pause
+        ctrl_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_power = Gtk.Button(label=self.tr("start"))
+        self.btn_power.get_style_context().add_class("primary")
+        self.btn_power.connect("clicked", self.on_toggle_daemon)
+        self.btn_pause = Gtk.Button(label=self.tr("pause"))
+        self.btn_pause.connect("clicked", self.on_pause_daemon)
+        ctrl_row.pack_start(self.btn_power, True, True, 0)
+        ctrl_row.pack_start(self.btn_pause, True, True, 0)
+        side.pack_start(ctrl_row, False, False, 0)
+
+        # Live test interactions
+        lbl_test = Gtk.Label(label=self.tr("test_group"), xalign=0)
+        lbl_test.get_style_context().add_class("section-title")
+        side.pack_start(lbl_test, False, False, 0)
+
+        test_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for ev_code, key in [("m", "meow"), ("p", "paw"), ("r", "roll")]:
+            b = Gtk.Button(label=self.tr(key))
+            b.connect("clicked", self.on_send_event, ev_code)
+            test_row.pack_start(b, True, True, 0)
+        side.pack_start(test_row, False, False, 0)
+
+        # Spacer
+        side.pack_start(Gtk.Box(), True, True, 0)
+
+        # Bottom utility bar: Language + Theme
+        util_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        btn_lang = Gtk.Button(label="ID" if self.cfg["ui_lang"] == "en" else "EN")
+        btn_lang.connect("clicked", self.on_toggle_lang)
+        theme_key = "theme_dark" if self.cfg["ui_theme"] == "dark" else "theme_light"
+        btn_theme = Gtk.Button(label=self.tr(theme_key))
+        btn_theme.connect("clicked", self.on_toggle_theme)
+        util_row.pack_start(btn_lang, True, True, 0)
+        util_row.pack_start(btn_theme, True, True, 0)
+        side.pack_start(util_row, False, False, 0)
+
+        # ---- Right Settings Panel ----
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        root.pack_start(scroll, True, True, 0)
+
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        main.set_border_width(20)
+        scroll.add(main)
+
+        # 1) Coat selector card
+        coat_card = self.make_card(self.tr("coat_title"))
+        swatch_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.coat_imgs = {}
+        self.coat_btns = {}
+        for key, en, id_name in COATS:
+            btn = Gtk.Button()
+            btn.get_style_context().add_class("swatch-active" if self.cfg["coat"] == key else "swatch")
+            vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            img = Gtk.Image()
+            img.set_size_request(84, 84)
+            lbl = Gtk.Label(label=en if self.cfg["ui_lang"] == "en" else id_name)
+            lbl.get_style_context().add_class("muted")
+            vbox.pack_start(img, False, False, 0)
+            vbox.pack_start(lbl, False, False, 0)
+            btn.add(vbox)
+            btn.connect("clicked", self.on_pick_coat, key)
+            self.coat_imgs[key] = img
+            self.coat_btns[key] = btn
+            swatch_row.pack_start(btn, True, True, 0)
+        coat_card.pack_start(swatch_row, False, False, 0)
+        main.pack_start(coat_card, False, False, 0)
+
+        # 2) Appearance card
+        app_card = self.make_card(self.tr("appearance_title"))
+        self.size_btns = self.add_segmented_row(
+            app_card, self.tr("size"),
+            [(k, en if self.cfg["ui_lang"] == "en" else idn) for k, en, idn in SIZES],
+            self.cfg["size"], self.on_pick_size,
+        )
+        app_card.pack_start(Gtk.Separator(), False, False, 0)
+        self.cursor_btns = self.add_segmented_row(
+            app_card, self.tr("cursor"),
+            [(k, en if self.cfg["ui_lang"] == "en" else idn) for k, en, idn in CURSORS],
+            self.cfg["cursor"], self.on_pick_cursor,
+        )
+        app_card.pack_start(Gtk.Separator(), False, False, 0)
+        opacity_val = int(self.cfg.get("opacity", "100"))
+        self.opacity_lbl = Gtk.Label(label=f"{opacity_val}%")
+        self.opacity_lbl.get_style_context().add_class("mono")
+        self.opacity_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 20, 100, 1)
+        self.opacity_scale.set_draw_value(False)
+        self.opacity_scale.set_value(opacity_val)
+        self.opacity_scale.connect("value-changed", self.on_opacity_changed)
+        op_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        op_title = Gtk.Label(label=self.tr("opacity"), xalign=0)
+        op_title.get_style_context().add_class("row-title")
+        op_row.pack_start(op_title, False, False, 0)
+        op_row.pack_start(self.opacity_scale, True, True, 0)
+        op_row.pack_end(self.opacity_lbl, False, False, 0)
+        app_card.pack_start(op_row, False, False, 0)
+        main.pack_start(app_card, False, False, 0)
+
+        # 3) Interaction & Follow card
+        int_card = self.make_card(self.tr("interaction_title"))
+        spd_raw = self.cfg.get("speed", "100")
+        is_classic = (spd_raw == "2" or spd_raw == "classic")
+        spd_pct = 100 if is_classic else max(50, min(300, int(spd_raw)))
+        self.speed_lbl = Gtk.Label(label=f"{spd_pct / 100.0:.1f}x")
+        self.speed_lbl.get_style_context().add_class("mono")
+        self.speed_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 50, 300, 10)
+        self.speed_scale.set_draw_value(False)
+        self.speed_scale.set_value(spd_pct)
+        self.speed_scale.set_sensitive(not is_classic)
+        self.speed_scale.connect("value-changed", self.on_speed_changed)
+        sp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        sp_title = Gtk.Label(label=self.tr("speed"), xalign=0)
+        sp_title.get_style_context().add_class("row-title")
+        sp_row.pack_start(sp_title, False, False, 0)
+        sp_row.pack_start(self.speed_scale, True, True, 0)
+        sp_row.pack_end(self.speed_lbl, False, False, 0)
+        int_card.pack_start(sp_row, False, False, 0)
+        int_card.pack_start(Gtk.Separator(), False, False, 0)
+        self.sw_classic = self.add_switch_row(int_card, "classic", is_classic, self.on_toggle_classic)
+        int_card.pack_start(Gtk.Separator(), False, False, 0)
+        self.sw_yarn = self.add_switch_row(int_card, "yarn", self.cfg["yarn_ball"] == "true", self.on_toggle_bool("yarn_ball"))
+        int_card.pack_start(Gtk.Separator(), False, False, 0)
+        self.sw_pads = self.add_switch_row(int_card, "pads", self.cfg["paw_pads"] == "true", self.on_toggle_pads)
+        int_card.pack_start(Gtk.Separator(), False, False, 0)
+        self.sw_fun = self.add_switch_row(int_card, "fun", self.cfg["fun_anims"] == "true", self.on_toggle_bool("fun_anims"))
+        main.pack_start(int_card, False, False, 0)
+
+        # 4) System & Performance card
+        sys_card = self.make_card(self.tr("system_title"))
+        self.fps_btns = self.add_segmented_row(
+            sys_card, self.tr("fps"),
+            [(str(v), f"{v}") for v in FPS_OPTIONS],
+            str(self.cfg.get("fps", "45")), self.on_pick_fps,
+        )
+        fps_note = Gtk.Label(label=self.tr("fps_note"), xalign=0)
+        fps_note.get_style_context().add_class("muted")
+        sys_card.pack_start(fps_note, False, False, 0)
+        sys_card.pack_start(Gtk.Separator(), False, False, 0)
+        self.sw_silence = self.add_switch_row(sys_card, "silence", self.cfg["auto_silence"] == "true", self.on_toggle_bool("auto_silence"))
+        sys_card.pack_start(Gtk.Separator(), False, False, 0)
+        self.sw_auto = self.add_switch_row(sys_card, "autostart", autostart_path().exists(), self.on_toggle_autostart)
+        main.pack_start(sys_card, False, False, 0)
+
+        # Footer row
+        foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        credit = Gtk.Label(label=self.tr("credits"), xalign=0)
+        credit.get_style_context().add_class("muted")
+        btn_reset = Gtk.Button(label=self.tr("reset"))
+        btn_reset.connect("clicked", self.on_reset)
+        foot.pack_start(credit, True, True, 0)
+        foot.pack_end(btn_reset, False, False, 0)
+        main.pack_start(foot, False, False, 0)
+
+        self.show_all()
+
+    def make_card(self, title: str) -> Gtk.Box:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        card.get_style_context().add_class("card")
+        lbl = Gtk.Label(label=title, xalign=0)
+        lbl.get_style_context().add_class("section-title")
+        card.pack_start(lbl, False, False, 0)
+        return card
+
+    def add_segmented_row(self, parent: Gtk.Box, label: str, items, active_key: str, callback) -> dict:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        lbl = Gtk.Label(label=label, xalign=0)
+        lbl.get_style_context().add_class("row-title")
+        row.pack_start(lbl, True, True, 0)
+        grp = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        btns = {}
+        for k, text in items:
+            b = Gtk.Button(label=text)
+            if k == active_key:
+                b.get_style_context().add_class("seg-active")
+            b.connect("clicked", callback, k)
+            grp.pack_start(b, False, False, 0)
+            btns[k] = b
+        row.pack_end(grp, False, False, 0)
+        parent.pack_start(row, False, False, 0)
+        return btns
+
+    def add_switch_row(self, parent: Gtk.Box, key: str, active: bool, callback) -> Gtk.Switch:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        t = Gtk.Label(label=self.tr(key), xalign=0)
+        t.get_style_context().add_class("row-title")
+        s = Gtk.Label(label=self.tr(f"{key}_sub"), xalign=0)
+        s.get_style_context().add_class("muted")
+        col.pack_start(t, False, False, 0)
+        col.pack_start(s, False, False, 0)
+        sw = Gtk.Switch()
+        sw.set_active(active)
+        sw.set_valign(Gtk.Align.CENTER)
+        sw.connect("state-set", callback)
+        row.pack_start(col, True, True, 0)
+        row.pack_end(sw, False, False, 0)
+        parent.pack_start(row, False, False, 0)
+        return sw
+
+    def apply_theme(self):
+        self.css_provider.load_from_data(build_css(self.cfg["ui_theme"]))
+
+    def render_ppm(self, kind: str, val: str, target_size: int) -> GdkPixbuf.Pixbuf:
+        out = self.tmpdir / f"{kind}_{val}_{self.cfg['paw_pads']}_{self.cfg['opacity']}_{self.stage_bg_hex()}.ppm"
+        if not out.exists():
+            subprocess.run(
+                [
+                    self.catcursor_bin,
+                    "--coat", self.cfg["coat"],
+                    "--opacity", str(self.cfg["opacity"]),
+                    "--pads" if self.cfg["paw_pads"] == "true" else "--no-pads",
+                    "--preview", kind, val, self.stage_bg_hex(), str(out),
+                ],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        if out.exists():
+            return GdkPixbuf.Pixbuf.new_from_file_at_scale(str(out), target_size, target_size, True)
+        return None
+
+    def refresh_all_previews(self):
+        pb = self.render_ppm("cat", self.cfg["coat"], 172)
+        if pb:
+            self.hero_img.set_from_pixbuf(pb)
+        for key, _, _ in COATS:
+            thumb = self.render_ppm("cat", key, 76)
+            if thumb and key in self.coat_imgs:
+                self.coat_imgs[key].set_from_pixbuf(thumb)
+        self.refresh_cursor_preview()
+        ypb = self.render_ppm("yarn", "yarn", 54)
+        if ypb:
+            self.yarn_img.set_from_pixbuf(ypb)
+
+    def refresh_cursor_preview(self):
+        cur = self.cfg["cursor"]
+        if cur == "system":
+            self.cursor_img.set_from_icon_name("input-mouse", Gtk.IconSize.DIALOG)
+        else:
+            pb = self.render_ppm("cursor", cur, 52)
+            if pb:
+                self.cursor_img.set_from_pixbuf(pb)
+
+    def commit_and_reload(self):
+        save_config(self.cfg)
+        pid = find_daemon_pid()
+        if pid:
+            try:
+                os.kill(pid, signal.SIGHUP)
+            except OSError:
+                pass
+
+    def mark_active(self, btns: dict, active_key: str):
+        for k, b in btns.items():
+            ctx = b.get_style_context()
+            if k == active_key:
+                ctx.add_class("seg-active")
+            else:
+                ctx.remove_class("seg-active")
+
+    def on_pick_coat(self, _btn, key: str):
+        self.cfg["coat"] = key
+        for k, b in self.coat_btns.items():
+            ctx = b.get_style_context()
+            ctx.remove_class("swatch-active")
+            ctx.remove_class("swatch")
+            ctx.add_class("swatch-active" if k == key else "swatch")
+        self.commit_and_reload()
+        pb = self.render_ppm("cat", key, 172)
+        if pb:
+            self.hero_img.set_from_pixbuf(pb)
+
+    def on_pick_size(self, _btn, key: str):
+        self.cfg["size"] = key
+        self.mark_active(self.size_btns, key)
+        self.commit_and_reload()
+
+    def on_pick_cursor(self, _btn, key: str):
+        self.cfg["cursor"] = key
+        self.mark_active(self.cursor_btns, key)
+        self.commit_and_reload()
+        self.refresh_cursor_preview()
+
+    def on_pick_fps(self, _btn, key: str):
+        self.cfg["fps"] = key
+        self.mark_active(self.fps_btns, key)
+        self.commit_and_reload()
+
+    def on_opacity_changed(self, scale):
+        val = int(round(scale.get_value()))
+        self.cfg["opacity"] = str(val)
+        self.opacity_lbl.set_text(f"{val}%")
+        self.commit_and_reload()
+        pb = self.render_ppm("cat", self.cfg["coat"], 172)
+        if pb:
+            self.hero_img.set_from_pixbuf(pb)
+
+    def on_speed_changed(self, scale):
+        if self.sw_classic.get_active():
+            return
+        val = int(round(scale.get_value()))
+        self.cfg["speed"] = str(val)
+        self.speed_lbl.set_text(f"{val / 100.0:.1f}x")
+        self.commit_and_reload()
+
+    def on_toggle_classic(self, _sw, state: bool):
+        self.speed_scale.set_sensitive(not state)
+        if state:
+            self.cfg["speed"] = "2"
+            self.speed_lbl.set_text("Classic")
+        else:
+            val = int(round(self.speed_scale.get_value()))
+            self.cfg["speed"] = str(val)
+            self.speed_lbl.set_text(f"{val / 100.0:.1f}x")
+        self.commit_and_reload()
+        return False
+
+    def on_toggle_pads(self, _sw, state: bool):
+        self.cfg["paw_pads"] = "true" if state else "false"
+        self.commit_and_reload()
+        self.refresh_all_previews()
+        return False
+
+    def on_toggle_bool(self, key: str):
+        def handler(_sw, state: bool):
+            self.cfg[key] = "true" if state else "false"
+            self.commit_and_reload()
+            return False
+        return handler
+
+    def on_toggle_autostart(self, _sw, state: bool):
+        p = autostart_path()
+        if state:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=CatCursor\n"
+                "Comment=Native Wayland desktop cat companion\n"
+                f"Exec={self.catcursor_bin}\n"
+                "Icon=catcursor\n"
+                "Terminal=false\n"
+                "X-GNOME-Autostart-enabled=true\n",
+                encoding="utf-8",
+            )
+        elif p.exists():
+            p.unlink()
+        return False
+
+    def on_toggle_daemon(self, _btn):
+        pid = find_daemon_pid()
+        if pid:
+            os.kill(pid, signal.SIGTERM)
+        else:
+            save_config(self.cfg)
+            subprocess.Popen(
+                [self.catcursor_bin],
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        GLib.timeout_add(300, self.refresh_status_once)
+
+    def on_pause_daemon(self, _btn):
+        pid = find_daemon_pid()
+        if pid:
+            os.kill(pid, signal.SIGUSR1)
+
+    def on_send_event(self, _btn, code: str):
+        if find_daemon_pid() is None:
+            self.on_toggle_daemon(None)
+            GLib.timeout_add(500, lambda: self._send_ev_once(code))
+            return
+        subprocess.Popen([self.ev_bin, code], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def _send_ev_once(self, code: str):
+        subprocess.Popen([self.ev_bin, code], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return False
+
+    def on_toggle_lang(self, _btn):
+        self.cfg["ui_lang"] = "id" if self.cfg["ui_lang"] == "en" else "en"
+        save_config(self.cfg)
+        self.build_ui()
+        self.refresh_all_previews()
+        self.refresh_status()
+
+    def on_toggle_theme(self, _btn):
+        self.cfg["ui_theme"] = "light" if self.cfg["ui_theme"] == "dark" else "dark"
+        save_config(self.cfg)
+        self.apply_theme()
+        self.build_ui()
+        self.refresh_all_previews()
+        self.refresh_status()
+
+    def on_reset(self, _btn):
+        lang = self.cfg["ui_lang"]
+        theme = self.cfg["ui_theme"]
+        self.cfg = dict(DEFAULTS)
+        self.cfg["ui_lang"] = lang
+        self.cfg["ui_theme"] = theme
+        self.commit_and_reload()
+        self.build_ui()
+        self.refresh_all_previews()
+        self.refresh_status()
+
+    def refresh_status(self):
+        pid = find_daemon_pid()
+        dot_ctx = self.status_dot.get_style_context()
+        dot_ctx.remove_class("status-dot-on")
+        dot_ctx.remove_class("status-dot-off")
+        if pid:
+            dot_ctx.add_class("status-dot-on")
+            self.status_lbl.set_text(f"{self.tr('running')} (PID {pid})")
+            self.btn_power.set_label(self.tr("stop"))
+            self.btn_pause.set_sensitive(True)
+            self.ram_lbl.set_text(self.tr("ram_fmt").format(read_rss_mb(pid)))
+        else:
+            dot_ctx.add_class("status-dot-off")
+            self.status_lbl.set_text(self.tr("stopped"))
+            self.btn_power.set_label(self.tr("start"))
+            self.btn_pause.set_sensitive(False)
+            self.ram_lbl.set_text(self.tr("ram_idle"))
+
+    def refresh_status_once(self):
+        self.refresh_status()
+        return False
+
+    def on_status_timer(self):
+        self.refresh_status()
+        return True
+
+
+def main():
+    win = CatCursorDashboard()
+    win.connect("destroy", Gtk.main_quit)
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()
