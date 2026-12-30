@@ -68,7 +68,7 @@ fn build_windows(cpp_dir: &PathBuf, out_dir: &PathBuf) {
 
         run(
             Command::new(&cl)
-                .args(["/nologo", "/std:c++20", "/EHsc", "/O2", "/MD", "/utf-8", "/DNDEBUG", "/c"])
+                .args(["/nologo", "/std:c++20", "/EHsc", "/O2", "/MD", "/utf-8", "/DNOMINMAX", "/DNDEBUG", "/c"])
                 .arg(format!("/I{}", cpp_dir.display()))
                 .arg(format!("/Fo{}", bridge_obj.display()))
                 .arg(cpp_dir.join("bridge.cpp")),
@@ -76,7 +76,7 @@ fn build_windows(cpp_dir: &PathBuf, out_dir: &PathBuf) {
         );
         run(
             Command::new(&cl)
-                .args(["/nologo", "/std:c++20", "/EHsc", "/O2", "/MD", "/utf-8", "/DUNICODE", "/D_UNICODE", "/DNDEBUG", "/c"])
+                .args(["/nologo", "/std:c++20", "/EHsc", "/O2", "/MD", "/utf-8", "/DNOMINMAX", "/DUNICODE", "/D_UNICODE", "/DNDEBUG", "/c"])
                 .arg(format!("/I{}", cpp_dir.display()))
                 .arg(format!("/Fo{}", shim_obj.display()))
                 .arg(cpp_dir.join("win_shim.cpp")),
