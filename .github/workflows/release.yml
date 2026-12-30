@@ -1,0 +1,112 @@
+name: Build & Release (Linux + Windows + macOS)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Linux (x86_64 Rust + Wayland)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libwayland-bin g++ gcc
+      - name: Run Rust unit tests
+        run: cargo test
+      - name: Build release binaries
+        run: cargo build --release
+      - name: Package CatCursor-Linux-x86_64.tar.gz
+        run: |
+          mkdir -p dist_linux/CatCursor-Linux-x86_64
+          cp target/release/catcursor target/release/catcursor-ev dashboard/catcursor-settings scripts/catcursor-toggle assets/catcursor.svg LICENSE LICENSE-upstream.txt README.md dist_linux/CatCursor-Linux-x86_64/
+          cp -r docs dist_linux/CatCursor-Linux-x86_64/
+          tar -czf CatCursor-Linux-x86_64.tar.gz -C dist_linux CatCursor-Linux-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CatCursor-Linux-x86_64
+          path: CatCursor-Linux-x86_64.tar.gz
+
+  build-windows:
+    name: Windows (x64 Win32, ~4 MB RAM)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build CatCursor.exe
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_NAME -and $env:GITHUB_REF_NAME.StartsWith('v')) {
+            $env:APP_VERSION = $env:GITHUB_REF_NAME.Substring(1)
+          }
+          powershell -ExecutionPolicy Bypass -File .\platform\windows\build.ps1
+      - name: Run Windows self-test
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath .\CatCursor.exe -ArgumentList '--self-test' -Wait -PassThru
+          if (Test-Path .\test.log) { Get-Content .\test.log }
+          if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
+      - name: Package CatCursor-Windows-x64.zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist_win | Out-Null
+          Copy-Item .\CatCursor.exe, .\platform\windows\restore_system_cursors.bat, .\LICENSE, .\LICENSE-upstream.txt dist_win\
+          Compress-Archive -Path .\dist_win\* -DestinationPath .\CatCursor-Windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CatCursor-Windows-x64
+          path: CatCursor-Windows-x64.zip
+
+  build-macos:
+    name: macOS Universal (Intel + Apple Silicon, ~10 MB RAM)
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build & sign Universal CatCursor.app
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+            export APP_VERSION="$VER"
+            export APP_BUILD="${VER//./}"
+          fi
+          chmod +x ./platform/macos/build_mac.sh
+          ./platform/macos/build_mac.sh
+      - name: Verify zero GPU/WebKit frameworks
+        run: |
+          BIN="./dist_mac/CatCursor.app/Contents/MacOS/CatCursor"
+          lipo -info "$BIN" | grep -q "x86_64"
+          lipo -info "$BIN" | grep -q "arm64"
+          if otool -L "$BIN" | grep -E "MetalKit|WebKit|JavaScriptCore"; then
+            echo "ERROR: unexpected GPU/WebKit framework linked!"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CatCursor-macOS-Universal
+          path: dist_mac/CatCursor-macOS-Universal.zip
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-linux, build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" artifacts/*/* --generate-notes --title "CatCursor ${GITHUB_REF_NAME} (Linux + Windows + macOS)"

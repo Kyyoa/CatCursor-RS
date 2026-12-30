@@ -304,11 +304,13 @@ fn main() {
                         }
                     }
                     b'R' => eng.press(1, cur_x, cur_y, now_ms),
-                    b'M' | b'p' => eng.press(2, cur_x, cur_y, now_ms),
+                    b'M' => eng.press(2, cur_x, cur_y, now_ms),
                     b'U' => eng.scroll(120.0, now_ms),
                     b'D' => eng.scroll(-120.0, now_ms),
-                    b'r' => eng.scroll(220.0, now_ms),
-                    b'm' => eng.meow(1.0),
+                    b'm' => eng.trigger(0),
+                    b'p' => eng.trigger(1),
+                    b'r' => eng.trigger(2),
+                    b's' => eng.trigger(3),
                     _ => {}
                 }
             }

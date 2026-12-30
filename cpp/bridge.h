@@ -40,6 +40,9 @@ void cat_engine_pointer_move(CatEngineHandle* h, double x, double y, double now_
 void cat_engine_press(CatEngineHandle* h, int side, double x, double y, double now_ms);
 void cat_engine_scroll(CatEngineHandle* h, double dy, double now_ms);
 void cat_engine_meow(CatEngineHandle* h, double loud);
+/* action: 0 = meow, 1 = paw_both, 2 = roll, 3 = stretch */
+void cat_engine_trigger(CatEngineHandle* h, int action);
+const char* cat_engine_last_state(CatEngineHandle* h);
 int cat_engine_grab(CatEngineHandle* h, double height, double dy);
 void cat_engine_drop(CatEngineHandle* h);
 

@@ -39,6 +39,8 @@ unsafe extern "C" {
     fn cat_engine_press(h: *mut CatEngineHandle, side: c_int, x: f64, y: f64, now_ms: f64);
     fn cat_engine_scroll(h: *mut CatEngineHandle, dy: f64, now_ms: f64);
     fn cat_engine_meow(h: *mut CatEngineHandle, loud: f64);
+    fn cat_engine_trigger(h: *mut CatEngineHandle, action: c_int);
+    fn cat_engine_last_state(h: *mut CatEngineHandle) -> *const c_char;
     fn cat_engine_grab(h: *mut CatEngineHandle, height: f64, dy: f64) -> c_int;
     fn cat_engine_drop(h: *mut CatEngineHandle);
     fn cat_engine_yarn_begin(h: *mut CatEngineHandle, px: f64, py: f64, view_w: f64, view_h: f64, scale: f64);
@@ -93,6 +95,17 @@ impl CatEngine {
     pub fn press(&mut self, side: i32, x: f64, y: f64, now_ms: f64) { unsafe { cat_engine_press(self.ptr.as_ptr(), side, x, y, now_ms) } }
     pub fn scroll(&mut self, dy: f64, now_ms: f64) { unsafe { cat_engine_scroll(self.ptr.as_ptr(), dy, now_ms) } }
     pub fn meow(&mut self, loud: f64) { unsafe { cat_engine_meow(self.ptr.as_ptr(), loud) } }
+    pub fn trigger(&mut self, action: i32) { unsafe { cat_engine_trigger(self.ptr.as_ptr(), action) } }
+    #[allow(dead_code)]
+    pub fn last_state(&self) -> String {
+        unsafe {
+            let p = cat_engine_last_state(self.ptr.as_ptr());
+            if p.is_null() {
+                return String::new();
+            }
+            std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+        }
+    }
     pub fn grab(&mut self, height: f64, dy: f64) -> bool { unsafe { cat_engine_grab(self.ptr.as_ptr(), height, dy) != 0 } }
     pub fn drop_grab(&mut self) { unsafe { cat_engine_drop(self.ptr.as_ptr()) } }
 
@@ -147,4 +160,56 @@ pub fn render_preview_ppm(
     let Ok(v) = CString::new(val) else { return false };
     let Ok(o) = CString::new(out_path) else { return false };
     unsafe { cat_render_preview_ppm(k.as_ptr(), v.as_ptr(), coat, pads as c_int, opacity_pct, bg_rgb, o.as_ptr()) == 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trigger_paw_roll_stretch_animate() {
+        let mut eng = CatEngine::new(500.0, 500.0, 0.78).expect("engine init");
+        eng.set_bounds(1920.0, 1080.0);
+        let mut ms = 0.0;
+        for _ in 0..5 {
+            ms += 16.0;
+            eng.step(0.016, ms);
+        }
+
+        // Action 1: PawBoth
+        eng.trigger(1);
+        let mut saw_paw = false;
+        for _ in 0..30 {
+            ms += 16.0;
+            let f = eng.step(0.016, ms);
+            if eng.last_state().contains("paw") || f.motion_tier == 0 {
+                saw_paw = true;
+            }
+        }
+        assert!(saw_paw, "paw trigger did not animate (state={})", eng.last_state());
+
+        // Action 2: Roll
+        eng.trigger(2);
+        let mut saw_roll = false;
+        for _ in 0..20 {
+            ms += 16.0;
+            eng.step(0.016, ms);
+            if eng.last_state().contains("roll") {
+                saw_roll = true;
+            }
+        }
+        assert!(saw_roll, "roll trigger did not enter roll state (state={})", eng.last_state());
+
+        // Action 3: Stretch
+        eng.trigger(3);
+        let mut saw_stretch = false;
+        for _ in 0..20 {
+            ms += 16.0;
+            eng.step(0.016, ms);
+            if eng.last_state().contains("stretch") {
+                saw_stretch = true;
+            }
+        }
+        assert!(saw_stretch, "stretch trigger did not enter stretch state (state={})", eng.last_state());
+    }
 }

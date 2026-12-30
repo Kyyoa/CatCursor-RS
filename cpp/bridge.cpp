@@ -80,6 +80,32 @@ void cat_engine_meow(CatEngineHandle* h, double loud) {
     if (h) h->ctrl.meow(loud);
 }
 
+void cat_engine_trigger(CatEngineHandle* h, int action) {
+    if (!h) return;
+    switch (action) {
+        case 0:
+            h->ctrl.trigger(cat::ClipId::Meow);
+            break;
+        case 1:
+            // Clear any in-flight click/dash state so double-paw swat plays immediately
+            h->ctrl.trigger(cat::ClipId::Idle);
+            h->ctrl.trigger(cat::ClipId::PawBoth);
+            break;
+        case 2:
+            h->ctrl.trigger(cat::ClipId::Roll);
+            break;
+        case 3:
+            h->ctrl.trigger(cat::ClipId::Stretch);
+            break;
+        default:
+            break;
+    }
+}
+
+const char* cat_engine_last_state(CatEngineHandle* h) {
+    return (h && h->has_last && h->last.state) ? h->last.state : "idle";
+}
+
 int cat_engine_grab(CatEngineHandle* h, double height, double dy) {
     return (h && h->ctrl.grab(height, dy)) ? 1 : 0;
 }

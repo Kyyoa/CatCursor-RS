@@ -5,9 +5,15 @@
 </p>
 
 <p align="center">
-  <b>Native Rust + Wayland (`wlr-layer-shell`) desktop cat companion &amp; customizer for Linux (Hyprland).</b><br>
-  Zero Electron. Zero WebView. Zero crates.io runtime dependencies. ~7 MB RAM, 0 MiB VRAM.
+  <b>Ultra-lightweight native desktop cat companion for Linux, Windows &amp; macOS.</b><br>
+  Zero Electron. Zero WebView2. Zero GPU VRAM. Shared pure C++20 vector engine, minimal RAM on every OS.
 </p>
+
+| OS | Native Stack | RAM Footprint | VRAM | Status |
+|---|---|---|---|---|
+| **Linux (Wayland/Hyprland)** | Rust (`crates/catcursor` + `catcursor-ev`) + `wl_shm` + GTK3 dashboard (`0 MB` when closed) | **~7.0 MB** | `0 MiB` | Live-tested (Fedora 44 Hyprland) |
+| **Windows (`x64`)** | Pure Win32 C++20 (`platform/windows/`) | **~3.5-4.5 MB** | `0 MiB` | Built via GitHub Actions (`windows-latest`) |
+| **macOS (`Universal`)** | Pure Cocoa ObjC++ (`platform/macos/`, Intel + Apple Silicon) | **~10 MB** | `0 MiB` | Built via GitHub Actions (`macos-15-intel`) |
 
 <p align="center">
   <img src="docs/screenshots/coats-preview.png" alt="Rendered cat coat previews: Calico, Orange, Black, Jianzhou, Yarn Ball, Catnip Wand" width="760">
@@ -35,7 +41,7 @@ Linux port of **[Nemo-TuTu/CatCursor-Native](https://github.com/Nemo-TuTu/CatCur
   - Live preview rendered straight from the real `CatRig` engine (`--preview`)
   - 4 coat patterns (`Calico`, `Orange`, `Black`, `Jianzhou`), 3 sizes, global opacity (`20%-100%`), cursor overlays (`System`, `Catnip Wand`, `Laser Dot`, `Black Dot`)
   - Follow speed (`0.5x-3.0x` + `Classic`), yarn ball toggle, pink paw pads, fun animations, FPS cap, fullscreen auto-silence, XDG autostart toggle
-  - Live `Meow` / `Paw` / `Roll` test buttons, Dark/Light theme toggle, English / Bahasa Indonesia UI switcher
+  - Live `Meow` / `Paw` / `Roll` / `Stretch` test buttons (120ms release guard + direct `CatController::trigger()`), Dark/Light theme toggle, English / Bahasa Indonesia UI switcher
   - `0 MB` RAM when closed (only runs when customizing; applies instantly via `SIGHUP`)
 - **Zero supply-chain bloat**: zero external crates.io dependencies in `Cargo.toml`.
 
@@ -43,10 +49,12 @@ Linux port of **[Nemo-TuTu/CatCursor-Native](https://github.com/Nemo-TuTu/CatCur
 
 | Component | Language | Purpose |
 |---|---|---|
-| `crates/catcursor` | Rust (2024) | Wayland overlay host, Hyprland Unix IPC, config, signals, CLI, preview mode |
+| `crates/catcursor` | Rust (2024) | Linux Wayland overlay host, Hyprland Unix IPC, config, signals, CLI, preview mode |
 | `crates/catcursor-ev` | Rust (2024) | Tiny non-blocking `AF_UNIX SOCK_DGRAM` click/drag/scroll relay |
-| `cpp/` | C++20 / C | Upstream vector cat engine + minimal `wl_shim.c` Wayland layer-shell bridge |
-| `dashboard/catcursor-settings` | Python + GTK3 | Live settings dashboard using real `CatRig` renders (`0 MB` when closed) |
+| `cpp/` | C++20 / C | Shared upstream vector cat engine + minimal `wl_shim.c` Wayland layer-shell bridge |
+| `platform/windows/` | C++20 Win32 | Native Windows backend (~3.5-4.5 MB RAM, zero .NET/WebView2) |
+| `platform/macos/` | ObjC++ Cocoa | Native macOS Universal2 backend (~10 MB RAM, zero Metal/WebKit) |
+| `dashboard/catcursor-settings` | Python + GTK3 | Live Linux settings dashboard using real `CatRig` renders (`0 MB` when closed) |
 
 ## Requirements
 
