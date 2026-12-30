@@ -31,8 +31,8 @@ install -m 644 "$ROOT/assets/catcursor.svg" "$PREFIX_DATA/icons/hicolor/scalable
 cat > "$PREFIX_DATA/applications/catcursor.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=CatCursor
-Comment=Toggle native Rust/Wayland desktop cat companion
+Name=CatCursor-RS
+Comment=Toggle native Rust/Wayland desktop cat companion by Kyyoa
 Exec=$PREFIX_BIN/catcursor-toggle
 Icon=catcursor
 Terminal=false
@@ -43,8 +43,8 @@ EOF
 cat > "$PREFIX_DATA/applications/catcursor-settings.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=CatCursor Settings
-Comment=Customize cat coat, size, cursor style, speed, and performance
+Name=CatCursor-RS Settings
+Comment=Customize CatCursor-RS coat, size, cursor, speed, and performance (by Kyyoa)
 Exec=$PREFIX_BIN/catcursor-settings
 Icon=catcursor
 Terminal=false

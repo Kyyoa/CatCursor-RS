@@ -87,6 +87,7 @@ EOF
 xattr -cr "$STAGED_APP"
 codesign --force --deep --sign - "$STAGED_APP"
 codesign --verify --deep --strict "$STAGED_APP"
-rm -f "$FINAL_ZIP"
+rm -rf "$FINAL_ZIP" "$DIST_DIR/CatCursor.app"
 ditto -c -k --norsrc --keepParent "$STAGED_APP" "$FINAL_ZIP"
+ditto --norsrc "$STAGED_APP" "$DIST_DIR/CatCursor.app"
 echo "Built macOS Universal2 -> $FINAL_ZIP"

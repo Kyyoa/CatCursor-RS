@@ -1,19 +1,19 @@
-# CatCursor Linux
+# CatCursor-RS · by Kyyoa
 
 <p align="center">
-  <img src="assets/catcursor.svg" width="96" alt="CatCursor Linux icon">
+  <img src="assets/catcursor.svg" width="96" alt="CatCursor-RS icon">
 </p>
 
 <p align="center">
-  <b>Ultra-lightweight native desktop cat companion for Linux, Windows &amp; macOS.</b><br>
-  Zero Electron. Zero WebView2. Zero GPU VRAM. Shared pure C++20 vector engine, minimal RAM on every OS.
+  <b>Ultra-lightweight Rust-hosted desktop cat companion for Linux, Windows &amp; macOS.</b><br>
+  Zero Electron. Zero WebView2. Zero GPU VRAM. Zero crates.io runtime deps. Built by <b>Kyyoa</b>.
 </p>
 
 | OS | Native Stack | RAM Footprint | VRAM | Status |
 |---|---|---|---|---|
-| **Linux (Wayland/Hyprland)** | Rust (`crates/catcursor` + `catcursor-ev`) + `wl_shm` + GTK3 dashboard (`0 MB` when closed) | **~7.0 MB** | `0 MiB` | Live-tested (Fedora 44 Hyprland) |
-| **Windows (`x64`)** | Pure Win32 C++20 (`platform/windows/`) | **~3.5-4.5 MB** | `0 MiB` | Built via GitHub Actions (`windows-latest`) |
-| **macOS (`Universal`)** | Pure Cocoa ObjC++ (`platform/macos/`, Intel + Apple Silicon) | **~10 MB** | `0 MiB` | Built via GitHub Actions (`macos-15-intel`) |
+| **Linux (Wayland/Hyprland)** | Rust (`crates/catcursor` + `catcursor-ev`) + `wl_shm` + GTK3 dashboard (`0 MB` when closed) | **~6.7 MB** | `0 MiB` | Live-tested (Fedora 44 Hyprland) |
+| **Windows (`x64`)** | Pure Win32 C++20 ([`platform/windows/`](platform/windows/)) | **~3.5-4.5 MB** | `0 MiB` | CI verified (`windows-latest`) |
+| **macOS (`Universal`)** | Pure Cocoa ObjC++ ([`platform/macos/`](platform/macos/), Intel + Apple Silicon) | **~10 MB** | `0 MiB` | CI built (`macos-15-intel`) |
 
 <p align="center">
   <img src="docs/screenshots/coats-preview.png" alt="Rendered cat coat previews: Calico, Orange, Black, Jianzhou, Yarn Ball, Catnip Wand" width="760">
@@ -66,8 +66,8 @@ Linux port of **[Nemo-TuTu/CatCursor-Native](https://github.com/Nemo-TuTu/CatCur
 ## Quick Install
 
 ```bash
-git clone https://github.com/Kyyoa/CatCursor-Linux.git
-cd CatCursor-Linux
+git clone https://github.com/Kyyoa/CatCursor-RS.git
+cd CatCursor-RS
 chmod +x install.sh uninstall.sh scripts/catcursor-toggle dashboard/catcursor-settings
 ./install.sh
 ```
@@ -105,4 +105,4 @@ catcursor --stop           # Stop cleanly
 
 MIT License. See [`LICENSE`](LICENSE) and [`LICENSE-upstream.txt`](LICENSE-upstream.txt).
 - Upstream vector engine, animations, yarn ball & cursor art: **[Nemo-TuTu/CatCursor-Native](https://github.com/Nemo-TuTu/CatCursor-Native)** and **[SpaceX-Vision/CatCursor](https://github.com/SpaceX-Vision/CatCursor)**.
-- Linux Rust/Wayland/Hyprland port & GTK3 dashboard: **[Kyyoa](https://github.com/Kyyoa)**.
+- Linux Rust/Wayland/Hyprland port, GTK3 dashboard, and 3-OS packaging: **[Kyyoa](https://github.com/Kyyoa)** (**[CatCursor-RS](https://github.com/Kyyoa/CatCursor-RS)**).

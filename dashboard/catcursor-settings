@@ -14,7 +14,8 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 
-VERSION = "v1.0.0-linux"
+VERSION = "v1.0.0"
+REPO_URL = "https://github.com/Kyyoa/CatCursor-RS"
 
 COATS = [
     ("calico", "Calico", "Belang Tiga"),
@@ -76,7 +77,7 @@ TEXT = {
         "reset": "Reset Defaults",
         "cursor_preview": "Cursor",
         "yarn_preview": "Yarn",
-        "credits": "Engine: Nemo-TuTu/CatCursor-Native & SpaceX-Vision/CatCursor (MIT)",
+        "credits": "CatCursor-RS by Kyyoa  ·  Core: Nemo-TuTu & SpaceX-Vision (MIT)",
         "theme_dark": "Light",
         "theme_light": "Dark",
         "ram_fmt": "RAM {:.1f} MB",
@@ -119,7 +120,7 @@ TEXT = {
         "reset": "Reset Default",
         "cursor_preview": "Kursor",
         "yarn_preview": "Benang",
-        "credits": "Engine: Nemo-TuTu/CatCursor-Native & SpaceX-Vision/CatCursor (MIT)",
+        "credits": "CatCursor-RS by Kyyoa  ·  Core: Nemo-TuTu & SpaceX-Vision (MIT)",
         "theme_dark": "Terang",
         "theme_light": "Gelap",
         "ram_fmt": "RAM {:.1f} MB",
@@ -301,6 +302,24 @@ def build_css(theme: str) -> bytes:
         font-size: 11px;
         color: {muted};
     }}
+    .byline {{
+        font-size: 11px;
+        font-weight: 700;
+        color: {accent};
+    }}
+    .repo-link {{
+        background-image: none;
+        background-color: transparent;
+        border: none;
+        box-shadow: none;
+        padding: 2px 4px;
+        font-size: 11px;
+        font-weight: 600;
+        color: {accent};
+    }}
+    .repo-link:hover {{
+        background-color: {btn_bg};
+    }}
     .status-dot-on {{
         color: {live};
         font-size: 11px;
@@ -390,7 +409,7 @@ def build_css(theme: str) -> bytes:
 
 class CatCursorDashboard(Gtk.Window):
     def __init__(self):
-        super().__init__(title="CatCursor Linux")
+        super().__init__(title="CatCursor-RS · by Kyyoa")
         self.set_default_size(840, 620)
         self.set_border_width(0)
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -441,11 +460,16 @@ class CatCursorDashboard(Gtk.Window):
 
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        lbl_title = Gtk.Label(label="CatCursor", xalign=0)
+        title_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        lbl_title = Gtk.Label(label="CatCursor-RS", xalign=0)
         lbl_title.get_style_context().add_class("app-title")
+        lbl_by = Gtk.Label(label="by Kyyoa", xalign=0)
+        lbl_by.get_style_context().add_class("byline")
+        title_line.pack_start(lbl_title, False, False, 0)
+        title_line.pack_start(lbl_by, False, False, 0)
         lbl_sub = Gtk.Label(label=self.tr("subtitle"), xalign=0)
         lbl_sub.get_style_context().add_class("muted")
-        title_col.pack_start(lbl_title, False, False, 0)
+        title_col.pack_start(title_line, False, False, 0)
         title_col.pack_start(lbl_sub, False, False, 0)
         head.pack_start(title_col, True, True, 0)
         lbl_ver = Gtk.Label(label=VERSION, xalign=1, yalign=0)
@@ -639,11 +663,18 @@ class CatCursorDashboard(Gtk.Window):
 
         # Footer row
         foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        credit_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         credit = Gtk.Label(label=self.tr("credits"), xalign=0)
         credit.get_style_context().add_class("muted")
+        repo_btn = Gtk.Button(label="github.com/Kyyoa/CatCursor-RS")
+        repo_btn.get_style_context().add_class("repo-link")
+        repo_btn.set_halign(Gtk.Align.START)
+        repo_btn.connect("clicked", lambda _b: Gtk.show_uri_on_window(self, REPO_URL, Gdk.CURRENT_TIME))
+        credit_box.pack_start(credit, False, False, 0)
+        credit_box.pack_start(repo_btn, False, False, 0)
         btn_reset = Gtk.Button(label=self.tr("reset"))
         btn_reset.connect("clicked", self.on_reset)
-        foot.pack_start(credit, True, True, 0)
+        foot.pack_start(credit_box, True, True, 0)
         foot.pack_end(btn_reset, False, False, 0)
         main.pack_start(foot, False, False, 0)
 

@@ -39,7 +39,7 @@ extern "C" fn handle_signal(sig: i32) {
 
 fn print_help() {
     println!(
-        "CatCursor Linux v{VERSION} (Rust + Wayland/Hyprland port of Nemo-TuTu/CatCursor-Native)\n\
+        "CatCursor-RS v{VERSION} by Kyyoa (Rust + Wayland/Hyprland · Linux / Windows / macOS)\n\
 \n\
 Usage: catcursor [options]\n\
   --coat <calico|orange|black|jianzhou>   Cat fur pattern (default: calico)\n\
@@ -82,7 +82,7 @@ fn main() {
                 return;
             }
             "--version" | "-v" => {
-                println!("catcursor-linux {VERSION}");
+                println!("catcursor-rs {VERSION} by Kyyoa");
                 return;
             }
             "--settings" => {
