@@ -1,4 +1,4 @@
-name: Build & Release (Linux + Windows + macOS)
+name: Build & Release CatCursor-RS (Linux + Windows + macOS)
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   build-linux:
-    name: Linux (x86_64 Rust + Wayland)
+    name: Linux x86_64 (Rust + Wayland)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -24,77 +24,97 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libwayland-bin g++ gcc
       - name: Run Rust unit tests
         run: cargo test
-      - name: Build release binaries
+      - name: Build Rust release binaries
         run: cargo build --release
-      - name: Package CatCursor-Linux-x86_64.tar.gz
+      - name: Package CatCursor-RS-Linux-x86_64.tar.gz
         run: |
-          mkdir -p dist_linux/CatCursor-Linux-x86_64
-          cp target/release/catcursor target/release/catcursor-ev dashboard/catcursor-settings scripts/catcursor-toggle assets/catcursor.svg LICENSE LICENSE-upstream.txt README.md dist_linux/CatCursor-Linux-x86_64/
-          cp -r docs dist_linux/CatCursor-Linux-x86_64/
-          tar -czf CatCursor-Linux-x86_64.tar.gz -C dist_linux CatCursor-Linux-x86_64
+          mkdir -p dist_linux/CatCursor-RS-Linux-x86_64
+          cp target/release/catcursor target/release/catcursor-ev dashboard/catcursor-settings scripts/catcursor-toggle assets/catcursor.svg LICENSE LICENSE-upstream.txt README.md dist_linux/CatCursor-RS-Linux-x86_64/
+          cp -r docs dist_linux/CatCursor-RS-Linux-x86_64/
+          tar -czf CatCursor-RS-Linux-x86_64.tar.gz -C dist_linux CatCursor-RS-Linux-x86_64
       - uses: actions/upload-artifact@v4
         with:
-          name: CatCursor-Linux-x86_64
-          path: CatCursor-Linux-x86_64.tar.gz
+          name: CatCursor-RS-Linux-x86_64
+          path: CatCursor-RS-Linux-x86_64.tar.gz
 
   build-windows:
-    name: Windows (x64 Win32, ~4 MB RAM)
+    name: Windows x64 (Rust + Win32)
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Build CatCursor.exe
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Run Rust unit tests
+        run: cargo test
+      - name: Build Rust release binary (catcursor.exe)
+        run: cargo build --release -p catcursor
+      - name: Smoke-test preview renderer
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF_NAME -and $env:GITHUB_REF_NAME.StartsWith('v')) {
-            $env:APP_VERSION = $env:GITHUB_REF_NAME.Substring(1)
-          }
-          powershell -ExecutionPolicy Bypass -File .\platform\windows\build.ps1
-      - name: Run Windows self-test
-        shell: pwsh
-        run: |
-          $proc = Start-Process -FilePath .\CatCursor.exe -ArgumentList '--self-test' -Wait -PassThru
-          if (Test-Path .\test.log) { Get-Content .\test.log }
-          if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
-      - name: Package CatCursor-Windows-x64.zip
+          .\target\release\catcursor.exe --version
+          .\target\release\catcursor.exe --preview cat calico 1B1D21 test_cat.ppm
+          if (!(Test-Path .\test_cat.ppm)) { throw "preview failed" }
+      - name: Package CatCursor-RS-Windows-x64.zip
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist_win | Out-Null
-          Copy-Item .\CatCursor.exe, .\platform\windows\restore_system_cursors.bat, .\LICENSE, .\LICENSE-upstream.txt dist_win\
-          Compress-Archive -Path .\dist_win\* -DestinationPath .\CatCursor-Windows-x64.zip -Force
+          Copy-Item .\target\release\catcursor.exe, .\LICENSE, .\LICENSE-upstream.txt, .\README.md dist_win\
+          Rename-Item dist_win\catcursor.exe CatCursor-RS.exe
+          Compress-Archive -Path .\dist_win\* -DestinationPath .\CatCursor-RS-Windows-x64.zip -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: CatCursor-Windows-x64
-          path: CatCursor-Windows-x64.zip
+          name: CatCursor-RS-Windows-x64
+          path: CatCursor-RS-Windows-x64.zip
 
   build-macos:
-    name: macOS Universal (Intel + Apple Silicon, ~10 MB RAM)
+    name: macOS Universal2 (Rust + Cocoa)
     runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Build & sign Universal CatCursor.app
+      - name: Add Apple Silicon + Intel Rust targets
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - name: Run Rust unit tests
+        run: cargo test --target x86_64-apple-darwin
+      - name: Build Universal2 Rust release binaries
         run: |
-          if [[ "${GITHUB_REF_NAME}" == v* ]]; then
-            VER="${GITHUB_REF_NAME#v}"
-            export APP_VERSION="$VER"
-            export APP_BUILD="${VER//./}"
-          fi
-          chmod +x ./platform/macos/build_mac.sh
-          ./platform/macos/build_mac.sh
-      - name: Verify zero GPU/WebKit frameworks
-        run: |
-          BIN="./dist_mac/CatCursor.app/Contents/MacOS/CatCursor"
-          lipo -info "$BIN" | grep -q "x86_64"
-          lipo -info "$BIN" | grep -q "arm64"
-          if otool -L "$BIN" | grep -E "MetalKit|WebKit|JavaScriptCore"; then
+          cargo build --release -p catcursor --target x86_64-apple-darwin
+          cargo build --release -p catcursor --target aarch64-apple-darwin
+          lipo -create target/x86_64-apple-darwin/release/catcursor target/aarch64-apple-darwin/release/catcursor -output CatCursor-RS
+          lipo -info CatCursor-RS
+          if otool -L CatCursor-RS | grep -E "MetalKit|WebKit|JavaScriptCore"; then
             echo "ERROR: unexpected GPU/WebKit framework linked!"
             exit 1
           fi
+      - name: Package & ad-hoc sign CatCursor-RS.app
+        run: |
+          APP="dist_mac/CatCursor-RS.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp CatCursor-RS "$APP/Contents/MacOS/CatCursor-RS"
+          chmod +x "$APP/Contents/MacOS/CatCursor-RS"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDisplayName</key><string>CatCursor-RS</string>
+              <key>CFBundleExecutable</key><string>CatCursor-RS</string>
+              <key>CFBundleIdentifier</key><string>io.github.kyyoa.catcursor-rs</string>
+              <key>CFBundleName</key><string>CatCursor-RS</string>
+              <key>CFBundlePackageType</key><string>APPL</string>
+              <key>CFBundleShortVersionString</key><string>1.0.0</string>
+              <key>LSMinimumSystemVersion</key><string>12.0</string>
+              <key>LSUIElement</key><true/>
+              <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --norsrc --keepParent "$APP" CatCursor-RS-macOS-Universal.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: CatCursor-macOS-Universal
-          path: dist_mac/CatCursor-macOS-Universal.zip
+          name: CatCursor-RS-macOS-Universal
+          path: CatCursor-RS-macOS-Universal.zip
 
   release:
     name: Publish GitHub Release
@@ -109,4 +129,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" artifacts/*/* --generate-notes --title "CatCursor ${GITHUB_REF_NAME} (Linux + Windows + macOS)"
+          gh release create "${GITHUB_REF_NAME}" artifacts/*/* --generate-notes --title "CatCursor-RS ${GITHUB_REF_NAME} (Linux + Windows + macOS)"

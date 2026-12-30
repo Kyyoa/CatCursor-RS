@@ -20,10 +20,6 @@ unsafe extern "C" {
     fn wl_ov_hide(ctx: *mut WlOverlayCtx, id: c_int);
 }
 
-pub const SURF_CAT: i32 = 0;
-pub const SURF_CURSOR: i32 = 1;
-pub const SURF_YARN: i32 = 2;
-
 pub struct WaylandOverlay {
     ctx: NonNull<WlOverlayCtx>,
 }

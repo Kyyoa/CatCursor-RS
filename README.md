@@ -9,11 +9,11 @@
   Zero Electron. Zero WebView2. Zero GPU VRAM. Zero crates.io runtime deps. Built by <b>Kyyoa</b>.
 </p>
 
-| OS | Native Stack | RAM Footprint | VRAM | Status |
+| OS | Unified Rust Host + Thin OS Shim | RAM Footprint | VRAM | Build Command |
 |---|---|---|---|---|
-| **Linux (Wayland/Hyprland)** | Rust (`crates/catcursor` + `catcursor-ev`) + `wl_shm` + GTK3 dashboard (`0 MB` when closed) | **~6.7 MB** | `0 MiB` | Live-tested (Fedora 44 Hyprland) |
-| **Windows (`x64`)** | Pure Win32 C++20 ([`platform/windows/`](platform/windows/)) | **~3.5-4.5 MB** | `0 MiB` | CI verified (`windows-latest`) |
-| **macOS (`Universal`)** | Pure Cocoa ObjC++ ([`platform/macos/`](platform/macos/), Intel + Apple Silicon) | **~10 MB** | `0 MiB` | CI built (`macos-15-intel`) |
+| **Linux (Wayland/Hyprland)** | **Rust** (`catcursor` + `catcursor-ev`) + `cpp/wl_shim.c` (`wl_shm`) + GTK3 dashboard (`0 MB` closed) | **~6.7-7.4 MB** | `0 MiB` | `cargo build --release` |
+| **Windows (`x64`)** | **Rust** (`catcursor.exe`) + `cpp/win_shim.cpp` (`UpdateLayeredWindow` + Tray) | **~4 MB target** | `0 MiB` | `cargo build --release -p catcursor` |
+| **macOS (`Universal2`)** | **Rust** (`CatCursor-RS.app`) + `cpp/mac_shim.mm` (`NSPanel` + Menu bar) | **~10 MB target** | `0 MiB` | `cargo build --release -p catcursor` |
 
 <p align="center">
   <img src="docs/screenshots/coats-preview.png" alt="Rendered cat coat previews: Calico, Orange, Black, Jianzhou, Yarn Ball, Catnip Wand" width="760">
@@ -49,11 +49,12 @@ Linux port of **[Nemo-TuTu/CatCursor-Native](https://github.com/Nemo-TuTu/CatCur
 
 | Component | Language | Purpose |
 |---|---|---|
-| `crates/catcursor` | Rust (2024) | Linux Wayland overlay host, Hyprland Unix IPC, config, signals, CLI, preview mode |
-| `crates/catcursor-ev` | Rust (2024) | Tiny non-blocking `AF_UNIX SOCK_DGRAM` click/drag/scroll relay |
-| `cpp/` | C++20 / C | Shared upstream vector cat engine + minimal `wl_shim.c` Wayland layer-shell bridge |
-| `platform/windows/` | C++20 Win32 | Native Windows backend (~3.5-4.5 MB RAM, zero .NET/WebView2) |
-| `platform/macos/` | ObjC++ Cocoa | Native macOS Universal2 backend (~10 MB RAM, zero Metal/WebKit) |
+| `crates/catcursor` | Rust (2024) | Unified host for **Linux, Windows & macOS**: CLI, config, signals, event loop, preview mode |
+| `crates/catcursor-ev` | Rust (2024) | Tiny non-blocking `AF_UNIX SOCK_DGRAM` click/drag/scroll relay (Linux) |
+| `cpp/wl_shim.c` | C | Thin Wayland `wlr-layer-shell` + `wl_shm` shim (Linux) |
+| `cpp/win_shim.cpp` | C++20 | Thin Win32 `UpdateLayeredWindow` + tray menu shim (Windows) |
+| `cpp/mac_shim.mm` | ObjC++ | Thin Cocoa `NSPanel` + `NSStatusBar` shim (macOS) |
+| `cpp/bridge.cpp` | C++20 | Minimal C ABI wrapping upstream `CatRig` / `CatController` / `YarnBall` / `LaserCursor` |
 | `dashboard/catcursor-settings` | Python + GTK3 | Live Linux settings dashboard using real `CatRig` renders (`0 MB` when closed) |
 
 ## Requirements

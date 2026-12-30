@@ -1,8 +1,9 @@
-use std::env;
-use std::os::unix::net::UnixDatagram;
-use std::path::PathBuf;
-
+#[cfg(unix)]
 fn main() {
+    use std::env;
+    use std::os::unix::net::UnixDatagram;
+    use std::path::PathBuf;
+
     let Some(arg) = env::args().nth(1) else {
         return;
     };
@@ -21,3 +22,6 @@ fn main() {
         let _ = sock.send_to(&[first_byte], &sock_path);
     }
 }
+
+#[cfg(not(unix))]
+fn main() {}

@@ -144,14 +144,30 @@ impl Config {
     }
 
     pub fn path() -> PathBuf {
-        let base = env::var_os("XDG_CONFIG_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                let home = env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
-                home.join(".config")
-            });
-        base.join("catcursor").join("config.ini")
+        #[cfg(target_os = "windows")]
+        {
+            let base = env::var_os("APPDATA")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."));
+            return base.join("CatCursor-RS").join("config.ini");
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let home = env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
+            return home.join("Library").join("Application Support").join("CatCursor-RS").join("config.ini");
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            let base = env::var_os("XDG_CONFIG_HOME")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    let home = env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
+                    home.join(".config")
+                });
+            base.join("catcursor").join("config.ini")
+        }
     }
 
     pub fn apply_ini(&mut self, text: &str) {

@@ -1,23 +1,28 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod config;
 mod engine;
+#[cfg(target_os = "linux")]
 mod ev_sock;
+#[cfg(target_os = "linux")]
 mod hypr;
+mod overlay;
 mod proc_util;
+#[cfg(target_os = "linux")]
 mod wayland;
 
 use config::{Coat, Config, CursorStyle};
 use engine::CatEngine;
-use ev_sock::EventSocket;
-use hypr::HyprIpc;
+use overlay::{PlatformHost, SURF_CAT, SURF_CURSOR, SURF_YARN};
 use std::env;
 use std::process::{self, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
-use wayland::{SURF_CAT, SURF_CURSOR, SURF_YARN, WaylandOverlay};
 
 const VERSION: &str = "1.0.0";
 
+#[cfg(unix)]
 unsafe extern "C" {
     fn signal(sig: i32, handler: extern "C" fn(i32)) -> usize;
 }
@@ -27,6 +32,7 @@ static TOGGLE_PAUSE: AtomicBool = AtomicBool::new(false);
 static CYCLE_COAT: AtomicBool = AtomicBool::new(false);
 static RELOAD_CFG: AtomicBool = AtomicBool::new(false);
 
+#[cfg(unix)]
 extern "C" fn handle_signal(sig: i32) {
     match sig {
         proc_util::SIGINT | proc_util::SIGTERM => RUNNING.store(false, Ordering::Relaxed),
@@ -39,7 +45,7 @@ extern "C" fn handle_signal(sig: i32) {
 
 fn print_help() {
     println!(
-        "CatCursor-RS v{VERSION} by Kyyoa (Rust + Wayland/Hyprland · Linux / Windows / macOS)\n\
+        "CatCursor-RS v{VERSION} by Kyyoa (Unified Rust host · Linux / Windows / macOS)\n\
 \n\
 Usage: catcursor [options]\n\
   --coat <calico|orange|black|jianzhou>   Cat fur pattern (default: calico)\n\
@@ -146,7 +152,7 @@ fn main() {
         cfg.save();
     }
 
-    // SAFETY: handle_signal only sets Relaxed AtomicBool flags.
+    #[cfg(unix)]
     unsafe {
         signal(proc_util::SIGINT, handle_signal);
         signal(proc_util::SIGTERM, handle_signal);
@@ -155,33 +161,30 @@ fn main() {
         signal(proc_util::SIGHUP, handle_signal);
     }
 
-    let Some(mut hypr) = HyprIpc::connect() else {
-        eprintln!("catcursor: Hyprland IPC not found (HYPRLAND_INSTANCE_SIGNATURE / XDG_RUNTIME_DIR missing).");
-        process::exit(1);
-    };
+    proc_util::write_pid_file();
 
-    let (mut mon_w, mut mon_h, mut reserved_bottom) = hypr.query_monitor();
-    let (mut cur_x, mut cur_y) = hypr.cursor_pos().unwrap_or((mon_w as f64 * 0.5, mon_h as f64 * 0.5));
-    let mut is_fullscreen = hypr.query_fullscreen();
-
-    let Some(mut wl) = WaylandOverlay::connect() else {
-        eprintln!("catcursor: failed to connect to Wayland wlr-layer-shell overlay.");
-        process::exit(1);
+    let mut host = match PlatformHost::connect() {
+        Ok(h) => h,
+        Err(msg) => {
+            proc_util::clear_pid_file();
+            eprintln!("catcursor-rs: {msg}");
+            process::exit(1);
+        }
     };
 
     let mut sbox = cfg.sprite_box();
-    if !wl.init_surface(SURF_CAT, sbox.size, sbox.size, "catcursor-cat")
-        || !wl.init_surface(SURF_CURSOR, 64, 64, "catcursor-wand")
-        || !wl.init_surface(SURF_YARN, sbox.yarn_size, sbox.yarn_size, "catcursor-yarn")
-    {
-        eprintln!("catcursor: failed to initialize Wayland layer-shell surfaces.");
+    if !host.init_surfaces(sbox.size, sbox.yarn_size) {
+        proc_util::clear_pid_file();
+        eprintln!("catcursor-rs: failed to initialize overlay surfaces.");
         process::exit(1);
     }
-    wl.roundtrip();
 
-    let ev_sock = EventSocket::bind();
+    let (mut mon_w, mut mon_h, mut reserved_bottom) = host.monitor_info();
+    let (mut cur_x, mut cur_y) = host.cursor_pos().unwrap_or((mon_w as f64 * 0.5, mon_h as f64 * 0.5));
+
     let Some(mut eng) = CatEngine::new(cur_x, cur_y, cfg.size_val as f64 / 100.0) else {
-        eprintln!("catcursor: failed to initialize cat engine.");
+        proc_util::clear_pid_file();
+        eprintln!("catcursor-rs: failed to initialize cat engine.");
         process::exit(1);
     };
     eng.set_bounds(mon_w as f64, mon_h as f64);
@@ -227,20 +230,17 @@ fn main() {
             eng.set_fun_anims(cfg.fun_anims);
             if cfg.size_val != last_size {
                 sbox = cfg.sprite_box();
-                let _ = wl.resize_surface(SURF_CAT, sbox.size, sbox.size);
-                let _ = wl.resize_surface(SURF_YARN, sbox.yarn_size, sbox.yarn_size);
+                host.resize_surfaces(sbox.size, sbox.yarn_size);
                 last_size = cfg.size_val;
             }
         }
 
-        if wl.has_error() || !wl.poll_dispatch() {
+        let (alive, mon_changed) = host.poll_dispatch();
+        if !alive {
             break;
         }
-
-        let mut mon_changed = false;
-        hypr.poll_events(&mut is_fullscreen, &mut mon_changed);
         if mon_changed {
-            let (nw, nh, nr) = hypr.query_monitor();
+            let (nw, nh, nr) = host.monitor_info();
             mon_w = nw;
             mon_h = nh;
             reserved_bottom = nr;
@@ -252,21 +252,21 @@ fn main() {
         let now_ms = (t_now - t_start).as_secs_f64() * 1000.0;
         t_prev = t_now;
 
-        if paused || (cfg.auto_silence && is_fullscreen) {
-            wl.hide(SURF_CAT);
-            wl.hide(SURF_CURSOR);
-            wl.hide(SURF_YARN);
+        if paused || (cfg.auto_silence && host.is_fullscreen()) {
+            host.hide(SURF_CAT);
+            host.hide(SURF_CURSOR);
+            host.hide(SURF_YARN);
             yarn_active = false;
             yarn_held = false;
             yarn_grabbed = false;
             left_down = false;
-            wl.flush();
+            host.flush();
             thread::sleep(Duration::from_millis(180));
             t_prev = Instant::now();
             continue;
         }
 
-        if let Some((nx, ny)) = hypr.cursor_pos() {
+        if let Some((nx, ny)) = host.cursor_pos() {
             let dx = nx - prev_cur_x;
             let dy = ny - prev_cur_y;
             if dx.hypot(dy) > 0.25 {
@@ -283,36 +283,40 @@ fn main() {
             cur_y = ny;
         }
 
-        if let Some(ref sock) = ev_sock {
-            let n = sock.drain(&mut ev_buf);
-            for &code in &ev_buf[..n] {
-                match code {
-                    b'L' => {
-                        left_down = true;
-                        down_x = cur_x;
-                        down_y = cur_y;
-                        eng.press(0, cur_x, cur_y, now_ms);
-                    }
-                    b'l' => {
-                        left_down = false;
-                        if yarn_held {
-                            yarn_held = false;
-                            yarn_grabbed = false;
-                            yarn_released_ms = now_ms;
-                            eng.yarn_release();
-                            eng.drop_grab();
-                        }
-                    }
-                    b'R' => eng.press(1, cur_x, cur_y, now_ms),
-                    b'M' => eng.press(2, cur_x, cur_y, now_ms),
-                    b'U' => eng.scroll(120.0, now_ms),
-                    b'D' => eng.scroll(-120.0, now_ms),
-                    b'm' => eng.trigger(0),
-                    b'p' => eng.trigger(1),
-                    b'r' => eng.trigger(2),
-                    b's' => eng.trigger(3),
-                    _ => {}
+        let n = host.poll_events(&mut ev_buf);
+        for &code in &ev_buf[..n] {
+            match code {
+                b'L' => {
+                    left_down = true;
+                    down_x = cur_x;
+                    down_y = cur_y;
+                    eng.press(0, cur_x, cur_y, now_ms);
                 }
+                b'l' => {
+                    left_down = false;
+                    if yarn_held {
+                        yarn_held = false;
+                        yarn_grabbed = false;
+                        yarn_released_ms = now_ms;
+                        eng.yarn_release();
+                        eng.drop_grab();
+                    }
+                }
+                b'R' => eng.press(1, cur_x, cur_y, now_ms),
+                b'M' => eng.press(2, cur_x, cur_y, now_ms),
+                b'U' => eng.scroll(120.0, now_ms),
+                b'D' => eng.scroll(-120.0, now_ms),
+                b'm' => eng.trigger(0),
+                b'p' => eng.trigger(1),
+                b'r' => eng.trigger(2),
+                b's' => eng.trigger(3),
+                b'c' => {
+                    cfg.coat = cfg.coat.next();
+                    cfg.save();
+                    eng.meow(0.8);
+                }
+                b'P' => paused = !paused,
+                _ => {}
             }
         }
 
@@ -338,14 +342,14 @@ fn main() {
         let p = eng.step(dt, now_ms);
         let max_alpha = (255.0 * cfg.opacity_pct as f64 / 100.0).round().clamp(24.0, 255.0) as u8;
 
-        if let Some(pixels) = wl.begin_frame(SURF_CAT) {
+        if let Some(pixels) = host.begin_frame(SURF_CAT) {
             let ideal_x = p.x.round() - sbox.anchor_x;
             let ideal_y = p.y.round() - sbox.anchor_y;
             eng.render_cat(
                 pixels, sbox.size, sbox.size, ideal_x, ideal_y,
                 mon_w as f64, mon_h as f64, cfg.coat as i32, cfg.paw_pads,
             );
-            wl.present(SURF_CAT, ideal_x as i32, ideal_y as i32, max_alpha);
+            host.present(SURF_CAT, ideal_x as i32, ideal_y as i32, max_alpha);
         }
 
         if yarn_active {
@@ -369,11 +373,11 @@ fn main() {
                 );
             } else if now_ms - yarn_released_ms >= 900.0 {
                 yarn_active = false;
-                wl.hide(SURF_YARN);
+                host.hide(SURF_YARN);
             }
             if yarn_active {
                 eng.yarn_step(dt, yarn_held);
-                if let Some(pixels) = wl.begin_frame(SURF_YARN) {
+                if let Some(pixels) = host.begin_frame(SURF_YARN) {
                     let half_y = sbox.yarn_size as f64 * 0.5;
                     let y_ideal_x = p.yarn_x.round() - half_y;
                     let y_ideal_y = p.yarn_ground_y.round() - half_y;
@@ -384,24 +388,24 @@ fn main() {
                         ((900.0 - (now_ms - yarn_released_ms)) / 500.0).clamp(0.0, 1.0)
                     };
                     let yarn_alpha = (op * max_alpha as f64).round().clamp(0.0, 255.0) as u8;
-                    wl.present(SURF_YARN, y_ideal_x as i32, y_ideal_y as i32, yarn_alpha);
+                    host.present(SURF_YARN, y_ideal_x as i32, y_ideal_y as i32, yarn_alpha);
                 }
             }
         }
 
         if cfg.cursor != CursorStyle::SystemNative {
-            if let Some(pixels) = wl.begin_frame(SURF_CURSOR) {
+            if let Some(pixels) = host.begin_frame(SURF_CURSOR) {
                 let unit_scale = 1.6;
                 let mx = (cur_x - hot_x_cur * unit_scale).round() as i32;
                 let my = (cur_y - hot_y_cur * unit_scale).round() as i32;
                 engine::render_cursor(pixels, 64, 64, cfg.cursor as i32, unit_scale, wand_bx, wand_by);
-                wl.present(SURF_CURSOR, mx, my, 255);
+                host.present(SURF_CURSOR, mx, my, 255);
             }
         } else {
-            wl.hide(SURF_CURSOR);
+            host.hide(SURF_CURSOR);
         }
 
-        wl.flush();
+        host.flush();
 
         let target_fps = if yarn_active || p.motion_tier == 0 {
             cfg.max_fps
@@ -416,4 +420,6 @@ fn main() {
             thread::sleep(frame_dur - elapsed);
         }
     }
+
+    proc_util::clear_pid_file();
 }
